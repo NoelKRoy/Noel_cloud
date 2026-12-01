@@ -1,0 +1,8 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::attendance-in-REGNO-aws/*"},
+    {"Effect":"Allow","Action":"s3:PutObject","Resource":"arn:aws:s3:::attendance-out-REGNO-aws/*"},
+    {"Effect":"Allow","Action":["logs:CreateLogStream","logs:PutLogEvents"],"Resource":"arn:aws:logs:ap-south-1:ACCOUNT_ID:log-group:/aws/lambda/attendance-summary:log-stream:*"}
+  ]
+}

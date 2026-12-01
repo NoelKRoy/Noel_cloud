@@ -1,0 +1,107 @@
+terraform {
+  required_version = ">= 1.5"
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 6.0"
+    }
+    google = {
+      source  = "hashicorp/google"
+      version = "~> 7.0"
+    }
+  }
+}
+
+variable "project_id" {
+  type = string
+}
+
+variable "regno" {
+  type = string
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9-]{0,29}$", var.regno))
+    error_message = "Use 1 to 30 lowercase letters, digits or hyphens. Start with a letter or digit."
+  }
+}
+
+provider "aws" {
+  region = "ap-south-1"
+}
+
+provider "google" {
+  project = var.project_id
+  region  = "asia-south1"
+}
+
+locals {
+  directions = toset(["in", "out"])
+}
+
+resource "aws_s3_bucket" "attendance" {
+  for_each      = local.directions
+  bucket        = "attendance-${each.key}-${var.regno}-aws"
+  force_destroy = false
+}
+
+resource "aws_s3_bucket_public_access_block" "attendance" {
+  for_each                = aws_s3_bucket.attendance
+  bucket                  = each.value.id
+  block_public_acls       = true
+  ignore_public_acls      = true
+  block_public_policy     = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_versioning" "output" {
+  bucket = aws_s3_bucket.attendance["out"].id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "input" {
+  bucket = aws_s3_bucket.attendance["in"].id
+  rule {
+    id     = "expire-input"
+    status = "Enabled"
+    filter {}
+    expiration {
+      days = 7
+    }
+  }
+}
+
+resource "google_storage_bucket" "attendance" {
+  for_each                    = local.directions
+  name                        = "attendance-${each.key}-${var.regno}-gcp"
+  location                    = "asia-south1"
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+  force_destroy               = false
+
+  soft_delete_policy {
+    retention_duration_seconds = 0
+  }
+  versioning {
+    enabled = each.key == "out"
+  }
+  dynamic "lifecycle_rule" {
+    for_each = each.key == "in" ? [1] : []
+    content {
+      action {
+        type = "Delete"
+      }
+      condition {
+        age = 7
+      }
+    }
+  }
+}
+
+output "aws_buckets" {
+  value = { for direction, bucket in aws_s3_bucket.attendance : direction => bucket.id }
+}
+
+output "google_buckets" {
+  value = { for direction, bucket in google_storage_bucket.attendance : direction => bucket.name }
+}
